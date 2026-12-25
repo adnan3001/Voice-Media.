@@ -87,7 +87,8 @@ class VoiceService : Service() {
                 else MediaRecorder.AudioSource.VOICE_RECOGNITION
             val record = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, size)
-            val commands = listOf("play music", "pause music", "next song", "previous song") +
+            val commands = listOf("play music", "pause music", "next song", "previous song",
+                "volume up", "volume down") +
                 volumes.keys + "[unk]"
             val words = JSONArray(commands).toString()
             val recognizer = Recognizer(m, rate.toFloat(), words)
@@ -113,6 +114,8 @@ class VoiceService : Service() {
             "pause music" -> key(KeyEvent.KEYCODE_MEDIA_PAUSE)
             "next song" -> key(KeyEvent.KEYCODE_MEDIA_NEXT)
             "previous song" -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            "volume up" -> step(AudioManager.ADJUST_RAISE, onAirpods)
+            "volume down" -> step(AudioManager.ADJUST_LOWER, onAirpods)
             else -> volumes[command]?.let { volume(it, onAirpods) }
         }
     }
@@ -120,6 +123,11 @@ class VoiceService : Service() {
     private fun key(code: Int) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    private fun step(direction: Int, onAirpods: Boolean) {
+        val stream = if (onAirpods) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+        audio.adjustStreamVolume(stream, direction, AudioManager.FLAG_SHOW_UI)
     }
 
     private fun volume(percent: Int, onAirpods: Boolean) {
