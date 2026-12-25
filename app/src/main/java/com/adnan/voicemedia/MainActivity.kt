@@ -25,7 +25,7 @@ class MainActivity : Activity() {
             setOnClickListener { stopService(Intent(this@MainActivity, VoiceService::class.java)) }
         }
         val help = TextView(this).apply {
-            text = "Say: play music, pause music, next song, previous song, volume up, volume down.\n\n" +
+            text = "Say: play music, pause music, next song, previous song, volume thirty percent, volume fifty percent (any ten, plus 25 and 75).\n\n" +
                 "Connect AirPods before pressing Start. After changing the switch, press Stop, then Start."
         }
         setContentView(LinearLayout(this).apply {

@@ -6,10 +6,12 @@ import android.content.Intent
 import android.media.*
 import android.os.*
 import android.view.KeyEvent
+import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.StorageService
+import kotlin.math.roundToInt
 
 class VoiceService : Service() {
     private lateinit var audio: AudioManager
@@ -19,6 +21,15 @@ class VoiceService : Service() {
     private var useAirpods = true
     private var started = false
     private var destroyed = false
+
+    // Spoken phrase to volume percentage, e.g. "volume fifty percent" -> 50
+    private val volumes: Map<String, Int> = listOf(
+        "zero" to 0, "ten" to 10, "twenty" to 20, "twenty five" to 25, "thirty" to 30,
+        "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "seventy five" to 75,
+        "eighty" to 80, "ninety" to 90, "one hundred" to 100
+    ).flatMap { (word, value) ->
+        listOf("volume $word" to value, "volume $word percent" to value)
+    }.toMap()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,7 +87,9 @@ class VoiceService : Service() {
                 else MediaRecorder.AudioSource.VOICE_RECOGNITION
             val record = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, size)
-            val words = """["play music","pause music","next song","previous song","volume up","volume down","[unk]"]"""
+            val commands = listOf("play music", "pause music", "next song", "previous song") +
+                volumes.keys + "[unk]"
+            val words = JSONArray(commands).toString()
             val recognizer = Recognizer(m, rate.toFloat(), words)
             try {
                 record.startRecording()
@@ -100,8 +113,7 @@ class VoiceService : Service() {
             "pause music" -> key(KeyEvent.KEYCODE_MEDIA_PAUSE)
             "next song" -> key(KeyEvent.KEYCODE_MEDIA_NEXT)
             "previous song" -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            "volume up" -> volume(AudioManager.ADJUST_RAISE, onAirpods)
-            "volume down" -> volume(AudioManager.ADJUST_LOWER, onAirpods)
+            else -> volumes[command]?.let { volume(it, onAirpods) }
         }
     }
 
@@ -110,9 +122,10 @@ class VoiceService : Service() {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 
-    private fun volume(direction: Int, onAirpods: Boolean) {
+    private fun volume(percent: Int, onAirpods: Boolean) {
         val stream = if (onAirpods) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
-        audio.adjustStreamVolume(stream, direction, AudioManager.FLAG_SHOW_UI)
+        val level = (audio.getStreamMaxVolume(stream) * percent / 100.0).roundToInt()
+        audio.setStreamVolume(stream, level, AudioManager.FLAG_SHOW_UI)
     }
 
     @Suppress("DEPRECATION")
