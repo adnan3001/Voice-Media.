@@ -19,6 +19,15 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean("airpods", true)
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("airpods", on).apply() }
         }
+        val auto = Switch(this).apply {
+            text = "Automatic mic (phone while music plays)"
+            isChecked = prefs.getBoolean("auto", true)
+            airpods.isEnabled = !isChecked
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean("auto", on).apply()
+                airpods.isEnabled = !on
+            }
+        }
         val start = Button(this).apply { text = "Start listening"; setOnClickListener { begin() } }
         val stop = Button(this).apply {
             text = "Stop"
@@ -26,12 +35,12 @@ class MainActivity : Activity() {
         }
         val help = TextView(this).apply {
             text = "Say: play music, pause music, next song, previous song, volume up, volume down, volume thirty percent, volume fifty percent (any ten, plus 25 and 75).\n\n" +
-                "Connect AirPods before pressing Start. After changing the switch, press Stop, then Start."
+                "Connect AirPods before pressing Start. After changing a switch, press Stop, then Start."
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 96, 48, 48)
-            listOf(airpods, start, stop, help).forEach { addView(it) }
+            listOf(auto, airpods, start, stop, help).forEach { addView(it) }
         })
     }
 

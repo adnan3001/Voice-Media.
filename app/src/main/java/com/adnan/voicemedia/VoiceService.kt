@@ -19,6 +19,7 @@ class VoiceService : Service() {
     private var worker: Thread? = null
     private var model: Model? = null
     private var useAirpods = true
+    private var auto = true
     private var started = false
     private var destroyed = false
 
@@ -39,6 +40,7 @@ class VoiceService : Service() {
         started = true
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         useAirpods = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("airpods", true)
+        auto = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("auto", true)
         show("Loading...")
         StorageService.unpack(this, "model-en-us", "model",
             { m -> if (destroyed) m.close() else { model = m; listen(m) } },
@@ -73,39 +75,72 @@ class VoiceService : Service() {
         return true
     }
 
-    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun disconnectAirpods() {
+        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
+        else {
+            audio.stopBluetoothSco()
+            audio.isBluetoothScoOn = false
+        }
+        audio.mode = AudioManager.MODE_NORMAL
+    }
+
+    // Automatic mode: phone mic while music plays, AirPods mic while it is paused
+    private fun wantsAirpods() = if (auto) !audio.isMusicActive else useAirpods
+
     private fun listen(m: Model) {
-        val onAirpods = useAirpods && connectAirpods()
-        if (useAirpods && !onAirpods) audio.mode = AudioManager.MODE_NORMAL
-        show(if (onAirpods) "Listening on AirPods mic" else "Listening on phone mic")
         running = true
         worker = Thread {
-            val rate = 16000
-            val size = maxOf(8192, AudioRecord.getMinBufferSize(rate,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))
-            val source = if (onAirpods) MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                else MediaRecorder.AudioSource.VOICE_RECOGNITION
-            val record = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, size)
             val commands = listOf("play music", "pause music", "next song", "previous song",
-                "volume up", "volume down") +
-                volumes.keys + "[unk]"
-            val words = JSONArray(commands).toString()
-            val recognizer = Recognizer(m, rate.toFloat(), words)
+                "volume up", "volume down") + volumes.keys + "[unk]"
+            val recognizer = Recognizer(m, 16000f, JSONArray(commands).toString())
             try {
-                record.startRecording()
-                val buffer = ShortArray(2048)
                 while (running) {
-                    val count = record.read(buffer, 0, buffer.size)
-                    if (count < 0) break
-                    if (recognizer.acceptWaveForm(buffer, count))
-                        act(JSONObject(recognizer.result).optString("text"), onAirpods)
+                    record(recognizer, wantsAirpods())
+                    recognizer.reset()
                 }
             } finally {
-                record.release()
                 recognizer.close()
+                disconnectAirpods()
             }
         }.also { it.start() }
+    }
+
+    // Listens on one mic until the wanted mic changes or the service stops
+    @SuppressLint("MissingPermission")
+    private fun record(recognizer: Recognizer, wanted: Boolean) {
+        val onAirpods = wanted && connectAirpods()
+        if (!onAirpods) disconnectAirpods()
+        show(if (onAirpods) "Listening on AirPods mic" else "Listening on phone mic")
+        val rate = 16000
+        val size = maxOf(8192, AudioRecord.getMinBufferSize(rate,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))
+        val source = if (onAirpods) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val record = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, size)
+        try {
+            record.startRecording()
+            val buffer = ShortArray(2048)
+            var changedAt = 0L
+            while (running) {
+                val count = record.read(buffer, 0, buffer.size)
+                if (count < 0) {
+                    Thread.sleep(500)
+                    return
+                }
+                if (recognizer.acceptWaveForm(buffer, count))
+                    // In automatic mode, volume commands always set the music volume
+                    act(JSONObject(recognizer.result).optString("text"), onAirpods && !auto)
+                // Switch only after the change has lasted, so short gaps between songs are ignored
+                val now = SystemClock.elapsedRealtime()
+                if (wantsAirpods() == wanted) changedAt = 0L
+                else if (changedAt == 0L) changedAt = now
+                else if (now - changedAt > 2000) return
+            }
+        } finally {
+            record.release()
+        }
     }
 
     private fun act(command: String, onAirpods: Boolean) {
@@ -136,17 +171,11 @@ class VoiceService : Service() {
         audio.setStreamVolume(stream, level, AudioManager.FLAG_SHOW_UI)
     }
 
-    @Suppress("DEPRECATION")
     override fun onDestroy() {
         destroyed = true
         running = false
-        worker?.join(1000)
+        worker?.join(3000)
         model?.close()
-        if (started && useAirpods) {
-            if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
-            else audio.stopBluetoothSco()
-            audio.mode = AudioManager.MODE_NORMAL
-        }
         super.onDestroy()
     }
 }
