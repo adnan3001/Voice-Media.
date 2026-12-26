@@ -65,7 +65,7 @@ class VoiceService : Service() {
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         if (Build.VERSION.SDK_INT >= 31) {
             val bt = audio.availableCommunicationDevices
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && isAirpods(it) }
             return bt != null && audio.setCommunicationDevice(bt)
         }
         audio.startBluetoothSco()
@@ -83,8 +83,13 @@ class VoiceService : Service() {
         audio.mode = AudioManager.MODE_NORMAL
     }
 
+    // Matched by Bluetooth name, so other headphones and speakers are ignored
+    private fun isAirpods(device: AudioDeviceInfo) =
+        device.productName.toString().contains("airpods", ignoreCase = true)
+
     private fun headphonesConnected() = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) &&
+            isAirpods(it)
     }
 
     private fun onCall() = audio.mode == AudioManager.MODE_IN_CALL ||
