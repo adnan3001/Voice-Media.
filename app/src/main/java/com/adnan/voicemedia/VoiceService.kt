@@ -19,6 +19,7 @@ class VoiceService : Service() {
     private var worker: Thread? = null
     private var model: Model? = null
     private var useAirpods = true
+    private var auto = true
     private var started = false
     private var destroyed = false
 
@@ -39,6 +40,7 @@ class VoiceService : Service() {
         started = true
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         useAirpods = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("airpods", true)
+        auto = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("auto", true)
         show("Loading...")
         StorageService.unpack(this, "model-en-us", "model",
             { m -> if (destroyed) m.close() else { model = m; listen(m) } },
@@ -83,20 +85,20 @@ class VoiceService : Service() {
         audio.mode = AudioManager.MODE_NORMAL
     }
 
+    // Automatic mode: phone mic while music plays, AirPods mic while it is paused
+    private fun wantsAirpods() = if (auto) !audio.isMusicActive else useAirpods
+
     // Matched by Bluetooth name, so other headphones and speakers are ignored
     private fun isAirpods(device: AudioDeviceInfo) =
         device.productName.toString().contains("airpods", ignoreCase = true)
 
-    private fun headphonesConnected() = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+    private fun airpodsConnected() = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
         (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) &&
             isAirpods(it)
     }
 
     private fun onCall() = audio.mode == AudioManager.MODE_IN_CALL ||
         audio.mode == AudioManager.MODE_RINGTONE
-
-    // The mic is only open while headphones are connected, music is paused and there is no call
-    private fun ready() = headphonesConnected() && !audio.isMusicActive && !onCall()
 
     private fun listen(m: Model) {
         running = true
@@ -105,26 +107,18 @@ class VoiceService : Service() {
                 "volume up", "volume down") + volumes.keys + "[unk]"
             val recognizer = Recognizer(m, 16000f, JSONArray(commands).toString())
             try {
-                var readySince = 0L
                 var waiting = false
                 while (running) {
-                    // Another app's voice call also counts as busy while our mic is closed
-                    if (!ready() || audio.mode == AudioManager.MODE_IN_COMMUNICATION) {
-                        readySince = 0L
-                    } else if (readySince == 0L) {
-                        readySince = SystemClock.elapsedRealtime()
-                    } else if (SystemClock.elapsedRealtime() - readySince > 2000) {
-                        record(recognizer)
-                        recognizer.reset()
-                        readySince = 0L
+                    // The mic stays off without AirPods, and during calls
+                    if (airpodsConnected() && audio.mode == AudioManager.MODE_NORMAL) {
                         waiting = false
-                        continue
-                    }
-                    if (!waiting) {
-                        show("Mic off. Waiting for AirPods with music paused")
+                        record(recognizer, wantsAirpods())
+                        recognizer.reset()
+                    } else {
+                        if (!waiting) show("Mic off. Waiting for AirPods")
                         waiting = true
+                        Thread.sleep(500)
                     }
-                    Thread.sleep(500)
                 }
             } finally {
                 recognizer.close()
@@ -132,11 +126,11 @@ class VoiceService : Service() {
         }.also { it.start() }
     }
 
-    // Listens until music plays, the headphones disconnect, a call starts or the service stops
+    // Listens on one mic until the wanted mic changes or the service stops
     @SuppressLint("MissingPermission")
-    private fun record(recognizer: Recognizer) {
-        val onAirpods = useAirpods && connectAirpods()
-        if (useAirpods && !onAirpods) audio.mode = AudioManager.MODE_NORMAL
+    private fun record(recognizer: Recognizer, wanted: Boolean) {
+        val onAirpods = wanted && connectAirpods()
+        if (wanted && !onAirpods) audio.mode = AudioManager.MODE_NORMAL
         show(if (onAirpods) "Listening on AirPods mic" else "Listening on phone mic")
         val rate = 16000
         val size = maxOf(8192, AudioRecord.getMinBufferSize(rate,
@@ -148,20 +142,21 @@ class VoiceService : Service() {
         try {
             record.startRecording()
             val buffer = ShortArray(2048)
-            var busySince = 0L
-            while (running && !onCall() && headphonesConnected()) {
+            var changedAt = 0L
+            while (running && !onCall() && airpodsConnected()) {
                 val count = record.read(buffer, 0, buffer.size)
                 if (count < 0) {
                     Thread.sleep(500)
                     return
                 }
                 if (recognizer.acceptWaveForm(buffer, count))
-                    // Volume commands set the music volume, not the call volume
-                    act(JSONObject(recognizer.result).optString("text"), false)
+                    // In automatic mode, volume commands always set the music volume
+                    act(JSONObject(recognizer.result).optString("text"), onAirpods && !auto)
+                // Switch only after the change has lasted, so short gaps between songs are ignored
                 val now = SystemClock.elapsedRealtime()
-                if (!audio.isMusicActive) busySince = 0L
-                else if (busySince == 0L) busySince = now
-                else if (now - busySince > 1000) return
+                if (wantsAirpods() == wanted) changedAt = 0L
+                else if (changedAt == 0L) changedAt = now
+                else if (now - changedAt > 2000) return
             }
         } finally {
             record.release()
