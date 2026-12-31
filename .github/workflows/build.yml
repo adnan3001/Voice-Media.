@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore: ['glasses/**', '.github/workflows/**', 'settings.gradle']
 permissions:
   contents: write
 jobs:
@@ -24,7 +25,7 @@ jobs:
           mkdir -p app/src/main/assets
           mv vosk-model-small-en-us-0.15 app/src/main/assets/model-en-us
           uuidgen > app/src/main/assets/model-en-us/uuid
-      - run: gradle assembleDebug
+      - run: gradle :app:assembleDebug
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,32 @@
+name: Build glasses APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['glasses/**', '.github/workflows/glasses.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Add offline speech model
+        run: |
+          curl -fLO https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q vosk-model-small-en-us-0.15.zip
+          mkdir -p glasses/src/main/assets
+          mv vosk-model-small-en-us-0.15 glasses/src/main/assets/model-en-us
+          uuidgen > glasses/src/main/assets/model-en-us/uuid
+      - run: gradle :glasses:assembleDebug
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create glasses-${{ github.run_number }} glasses/build/outputs/apk/debug/glasses-debug.apk --title "Voice Shorts ${{ github.run_number }}" --notes "Test build"
