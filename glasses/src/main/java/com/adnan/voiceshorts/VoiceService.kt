@@ -62,8 +62,8 @@ class VoiceService : Service() {
         show("Listening on the glasses mic")
         running = true
         worker = Thread {
-            val commands = listOf("next video", "previous video", "pause video", "play video",
-                "like video", "volume up", "volume down") + volumes.keys + "[unk]"
+            val commands = listOf("next", "previous", "pause", "play",
+                "like", "volume up", "volume down") + volumes.keys + "[unk]"
             val recognizer = Recognizer(m, 16000f, JSONArray(commands).toString())
             val size = maxOf(8192, AudioRecord.getMinBufferSize(16000,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))

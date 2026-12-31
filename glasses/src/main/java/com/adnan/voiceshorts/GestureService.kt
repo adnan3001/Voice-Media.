@@ -33,10 +33,10 @@ class GestureService : AccessibilityService() {
         val high = area.top + area.height() * 0.25f
         val low = area.top + area.height() * 0.75f
         when (command) {
-            "next video" -> gesture(stroke(x, low, x, high, 0, 250))
-            "previous video" -> gesture(stroke(x, high, x, low, 0, 250))
-            "pause video", "play video" -> gesture(stroke(x, y, x, y, 0, 50))
-            "like video" -> gesture(stroke(x, y, x, y, 0, 50), stroke(x, y, x, y, 150, 50))
+            "next" -> gesture(stroke(x, low, x, high, 0, 250))
+            "previous" -> gesture(stroke(x, high, x, low, 0, 250))
+            "pause", "play" -> gesture(stroke(x, y, x, y, 0, 50))
+            "like" -> gesture(stroke(x, y, x, y, 0, 50), stroke(x, y, x, y, 150, 50))
         }
     }
 

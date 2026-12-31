@@ -21,7 +21,7 @@ class MainActivity : Activity() {
             button("2. Start listening") { begin() },
             button("Stop") { stopService(Intent(this, VoiceService::class.java)) },
             TextView(this).apply {
-                text = "Say: next video, previous video, pause video, play video, like video, " +
+                text = "Say: next, previous, pause, play, like, " +
                     "volume up, volume down, volume fifty percent."
             }
         )
